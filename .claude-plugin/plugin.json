@@ -1,7 +1,7 @@
 {
-  "name": "canopy-agent",
+  "name": "opendive",
   "description": "Always-on Windows screen agent: screen memory, streaming commands, free-key fast",
   "version": "0.1.0",
   "author": { "name": "Prajwal Sinha" },
-  "skills": ["./skills/canopy-agent"]
+  "skills": ["./skills/opendive"]
 }
