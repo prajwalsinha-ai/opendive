@@ -1,9 +1,9 @@
 {
-  "name": "canopy-agent",
+  "name": "opendive",
   "owner": { "name": "Prajwal Sinha" },
   "plugins": [
     {
-      "name": "canopy-agent",
+      "name": "opendive",
       "source": "./",
       "description": "Windows screen agent that acts while you are still speaking"
     }
