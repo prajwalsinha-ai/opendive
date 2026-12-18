@@ -49,7 +49,7 @@ class Config:
 
     @classmethod
     def from_env(cls, provider=None):
-        provider = provider or os.environ.get("CANOPY_PROVIDER",
+        provider = provider or os.environ.get("OPENDIVE_PROVIDER",
                                               "gemini")
         if provider not in PROVIDERS:
             raise ValueError("provider must be one of %s"
@@ -57,10 +57,10 @@ class Config:
         spec = PROVIDERS[provider]
         return cls(
             provider=provider,
-            model=os.environ.get("CANOPY_MODEL",
+            model=os.environ.get("OPENDIVE_MODEL",
                                  spec["default_model"]),
             api_key=os.environ.get(spec["env_key"], ""),
-            base_url=os.environ.get("CANOPY_BASE_URL",
+            base_url=os.environ.get("OPENDIVE_BASE_URL",
                                     spec["base_url"]),
         )
 
