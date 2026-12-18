@@ -1,6 +1,6 @@
 """Streaming commands: act on each clause as it completes.
 
-Other agents wait for the full sentence, then plan. Canopy
+Other agents wait for the full sentence, then plan. Opendive
 splits a partial transcript into clauses as they finish, so
 "open Chrome" executes while the user is still saying "and
 then open YouTube and play lofi beats".
