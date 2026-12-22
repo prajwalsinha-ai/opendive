@@ -29,3 +29,16 @@ microseconds.
   and acting are separate loops with separate permissions.
 - Screenshot small (1024px, JPEG 70), prompt short and static.
   Every token and pixel is latency on a free tier.
+- Cheapest decision first: instant grammar with per-app
+  keymap and decline instead of guessing, then screen
+  memory, then unique label matching, then one small model
+  call. Never a router call plus a decide call plus a verify
+  call on a free tier; collapse them and gate deterministically.
+- Rank elements for the request and cap the prompt; leave
+  the screenshot out when a label already answers; cap
+  output tokens hard; keep the connection warm and alive;
+  cache decisions by screen fingerprint.
+- Wait for the screen to settle, never sleep a fixed guess.
+  Record stage timings on every clause so speed work is
+  measured. Tag everyday commands that must never reach the
+  model and regression-test them with a fake brain bench.
