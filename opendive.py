@@ -5,6 +5,7 @@
   python opendive.py do "open chrome and then open youtube and play lofi beats"
   python opendive.py observe --seconds 30
   python opendive.py stream        (type partial lines, watch clauses fire)
+  python opendive.py bench         (instant stage vs fake model)
 
 Set a free key first:
   set GEMINI_API_KEY=...        (or OPENROUTER_API_KEY)
@@ -86,13 +87,21 @@ def build_real_agent(confirm=True):
     if config.ready():
         from brain import Brain
         brain = Brain(config)
+        brain.warm()  # TLS handshake now, not on first request
     confirm_fn = None
     if confirm:
         def confirm_fn(clause, action):
             answer = input("Confirm %r? [y/N] " % clause)
             return answer.strip().lower() == "y"
+    elements_fn = None
+    try:
+        from elements import windows_elements
+        elements_fn = windows_elements
+    except Exception:
+        pass
     return Agent(WindowsExecutor(), memory=memory, brain=brain,
-                 observer=observer, confirm_fn=confirm_fn)
+                 observer=observer, confirm_fn=confirm_fn,
+                 elements_fn=elements_fn, settle=True)
 
 
 def main():
@@ -105,6 +114,8 @@ def main():
     p = sub.add_parser("observe")
     p.add_argument("--seconds", type=int, default=30)
     sub.add_parser("stream")
+    p = sub.add_parser("bench")
+    p.add_argument("--model-ms", type=int, default=1500)
     args = parser.parse_args()
 
     if args.command == "demo":
@@ -126,6 +137,10 @@ def main():
                       % agent.memory.summary())
             time.sleep(1.0)
         print("final memory:\n%s" % agent.memory.describe())
+        return 0
+    if args.command == "bench":
+        import bench
+        bench.run(args.model_ms)
         return 0
     if args.command == "stream":
         agent = build_real_agent()
