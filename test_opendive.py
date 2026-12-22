@@ -155,3 +155,178 @@ def test_agent_blocks_and_confirms():
     assert executor.done == []
     results = agent.run_command("dump the credential manager passwords")
     assert results[0]["status"] == "denied"
+
+
+def test_router_instant_grammar():
+    # Phrasing normalisation and the wider grammar.
+    assert route("please open github")["url"].endswith("github.com")
+    assert route("scroll down a lot")["amount"] == -3000
+    assert route("scroll up a bit")["amount"] == 600
+    assert route("press 7")["key"] == "7"
+    assert route("press ctrl t")["keys"] == ["ctrl", "t"]
+    assert route("zoom in")["keys"] == ["ctrl", "="]
+    assert route("tab 3")["keys"] == ["ctrl", "3"]
+    assert route("stop")["type"] == "stop"
+    assert route("more", last_scroll=-600)["amount"] == -600
+    assert route("more") is None
+    find = route("find invoice total")
+    assert find["type"] == "sequence"
+    assert find["actions"][1]["text"] == "invoice total"
+    # Quoted type payload and the write offset.
+    assert route('type "hi there"')["text"] == "hi there"
+    assert route("write hello")["text"] == "hello"
+    # Heard-as app/site names, unique near miss only.
+    assert route("open youtub")["url"].endswith("youtube.com")
+    # Per-app keymap declines instead of guessing.
+    decline = route("reload", front_app="Notepad")
+    assert decline["type"] == "decline"
+    assert route("reload", front_app="Google Chrome")["keys"] == ["f5"]
+
+
+def test_click_by_label_is_local():
+    table = ElementTable([
+        {"name": "Sign in", "role": "Button", "bounds": (0, 0, 80, 30)},
+        {"name": "Settings", "role": "Button", "bounds": (90, 0, 80, 30)},
+    ])
+    action = route("click sign in", elements=table)
+    assert action["type"] == "click" and action["x"] == 40
+    # Synonym: log in means the Sign in control.
+    assert route("click log in", elements=table)["type"] == "click"
+    # Ambiguous or unknown labels still go to the model.
+    twins = ElementTable([
+        {"name": "Add", "role": "Button", "bounds": (0, 0, 10, 10)},
+        {"name": "Add", "role": "Button", "bounds": (20, 0, 10, 10)},
+    ])
+    assert route("click add", elements=twins) is None
+    assert route("click the blue button", elements=table) is None
+
+
+def test_element_ranking_and_fingerprint():
+    table = ElementTable([
+        {"name": "Home", "role": "Button", "bounds": (0, 0, 10, 10)},
+        {"name": "Checkout", "role": "Button", "bounds": (0, 20, 10, 10)},
+        {"name": "Search", "role": "Edit", "bounds": (0, 40, 10, 10)},
+    ])
+    text = table.describe(task="click checkout")
+    assert text.splitlines()[0].startswith("#1")
+    assert "Checkout" in text.splitlines()[0]
+    assert table.fingerprint() == table.fingerprint()
+
+
+def test_brain_decision_cache_and_no_screenshot_when_label_answers():
+    from capture import Frame
+    config = Config(provider="gemini", model="m", api_key="x",
+                    base_url="https://example.com")
+    calls = []
+    payloads = []
+
+    def fake_post(url, payload, headers):
+        calls.append(url)
+        payloads.append(payload)
+        return {"choices": [{"message": {
+            "content": '{"type": "press", "key": "enter"}'}}]}
+
+    brain = Brain(config, opener=fake_post)
+    frame = Frame(192, 120, bytes((30, 30, 30)) * 192 * 120)
+    table = ElementTable([
+        {"name": "Sign in", "role": "Button", "bounds": (0, 0, 80, 30)},
+    ])
+    brain.decide("click sign in", frame=frame, elements=table)
+    brain.decide("click sign in", frame=frame, elements=table)
+    assert len(calls) == 1 and brain.cache_hits == 1
+    # Label answered it, so no image part was uploaded.
+    content = payloads[0]["messages"][1]["content"]
+    assert all(part["type"] == "text" for part in content)
+    assert payloads[0]["max_tokens"] == 80
+
+
+def test_settle_wait_and_frame_fingerprint():
+    source = FakeSource()
+    ring = FrameRing(source)
+    ring.poll()
+    settled, waited = ring.wait_settled(quiet_s=0.02, poll_s=0.005)
+    assert settled and waited < 0.5
+    before = ring.latest.fingerprint()
+    assert before == ring.latest.fingerprint()
+    source.colour = (200, 200, 200)
+    ring.poll()
+    assert ring.latest.fingerprint() != before
+
+
+def test_agent_stats_timings_and_duplicate_gate():
+    executor = FakeExecutor()
+    agent = Agent(executor, log=lambda *a: None)
+    result = agent.run_command("scroll down")[0]
+    assert result["stage"] == "instant"
+    assert result["timings"]["route_ms"] < 50
+    assert agent.stats["instant"] == 1
+    # Same clause again inside the gate window is a duplicate
+    # delivery, not a second scroll.
+    again = agent.handle_clause("scroll down")
+    assert again["status"] == "duplicate"
+    assert len(executor.done) == 1
+    # Repeat-last-scroll uses the remembered amount.
+    agent._last_clause = None
+    repeat = agent.handle_clause("more")
+    assert repeat["status"] == "done"
+    assert executor.done[-1]["amount"] == -600
+
+
+def test_memory_describe_is_relevant_and_short():
+    memory = ScreenMemory()
+    for i in range(30):
+        memory.remember("tab", "Unrelated %d" % i, "https://x/%d" % i)
+    memory.remember("tab", "Invoice 42", "https://x/invoice")
+    text = memory.describe(query="open the invoice")
+    assert "Invoice 42" in text
+    assert len(text.splitlines()) <= 12
+
+
+def test_bookmarks_cached_by_mtime(tmp_path=None):
+    import tempfile
+    from agent import chrome_bookmarks
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "Bookmarks")
+        data = {"roots": {"bookmark_bar": {"children": [
+            {"type": "url", "name": "GitHub",
+             "url": "https://github.com"}]}}}
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        first = chrome_bookmarks(folder)
+        assert first and first[0]["title"] == "GitHub"
+        # Same mtime: cached object, no reparse.
+        assert chrome_bookmarks(folder) is first
+
+
+def test_speculative_decide_consumed_only_on_match():
+    class SlowBrain:
+        calls = 0
+        cache_hits = 0
+
+        def decide(self, clause, frame=None, elements=None,
+                   memory_text=""):
+            SlowBrain.calls += 1
+            return {"type": "press", "key": "enter", "risk": "low"}
+
+    executor = FakeExecutor()
+    agent = Agent(executor, brain=SlowBrain(), speculative=True,
+                  log=lambda *a: None)
+    assert agent.speculate("what is the total on this page")
+    result = agent.handle_clause("what is the total on this page")
+    assert result["status"] == "done"
+    assert agent.stats["speculative_hits"] == 1
+    assert SlowBrain.calls == 1
+
+
+def test_label_head_and_switch_state():
+    table = ElementTable([
+        {"name": "Google Event. Starts on 28 December",
+         "role": "Button", "bounds": (0, 0, 80, 30)},
+        {"name": "Bluetooth", "role": "Switch",
+         "bounds": (0, 40, 80, 30), "on": False},
+    ])
+    assert route("click google event", elements=table)["type"] == "click"
+    already = route("turn off bluetooth", elements=table)
+    assert already["type"] == "decline"
+    assert "already off" in already["reason"]
+    assert route("turn on bluetooth", elements=table)["type"] == "click"
