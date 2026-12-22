@@ -34,6 +34,10 @@ class FakeExecutor:
 
     def execute(self, action):
         self.kill.check()
+        if action.get("type") == "sequence":
+            outcomes = [self.execute(step)
+                        for step in action["actions"]]
+            return "sequence: " + ", ".join(outcomes)
         self.done.append(action)
         return "fake: %s" % action.get("type")
 
@@ -52,6 +56,10 @@ class WindowsExecutor:
     def execute(self, action):
         self.kill.check()
         kind = action["type"]
+        if kind == "sequence":
+            outcomes = [self.execute(step)
+                        for step in action["actions"]]
+            return "sequence: " + ", ".join(outcomes)
         if kind == "open_app":
             app = action["app"]
             if app.endswith(":"):
