@@ -18,11 +18,24 @@ Cheapest decision first, each stage only runs if the one before it cannot answer
 Every clause records stage timings (route, model, execution, settle) and which stage answered, so speed work is measured, not guessed.
 
 ```bash
+python opendive.py ui
 python opendive.py demo
 python opendive.py bench
 ```
 
 The bench runs 27 everyday clauses against a fake brain that sleeps 1500 ms per call, standing in for a free-tier round trip. Measured on the development machine: 25 of 27 clauses answered by the instant stage, median 0.04 ms, slowest under 3 ms; 2 model calls. At 1500 ms per call that is about 37 seconds not spent waiting on this set. The fake latency is an input, not a measurement of any real provider; run it with your own number using --model-ms.
+
+## The UI
+
+```bash
+python opendive.py ui            # preview, safe on any machine
+python opendive.py ui --live     # real Windows input
+python opendive.py ui --port 9000 --no-open
+```
+
+A local web page served by the Python standard library, no extra dependencies and no build step. Frosted glass, dark and light mode, a floating command bar. Typing runs the real clause splitter, router and safety gate live, so each clause shows which stage would answer it (instant, memory, label or model) and how long that took. Run executes through the real agent and lands in an activity feed with timings; performance, system and screen memory panels read real state; the bench panel runs the real benchmark and draws it.
+
+Default mode is preview: routing and safety are real, execution is simulated with the fake executor, so it is safe anywhere. Live mode is opt-in, Windows only, badged red in the page, and destructive or spending actions still pause for a confirmation dialog in the UI. The microphone button is visual until a speech engine is wired into the same clause stream; typing already uses that stream.
 
 ## Run it on Windows
 
@@ -44,11 +57,11 @@ Three layers, cheapest first. Hard deny: credential dumping, disabling antivirus
 
 The cascade shape, instant grammar with per-app keymap and decline instead of guessing, candidate ranking with synonym groups, vision caching by screenshot fingerprint, settle waiting, speculative decide on partials and stage timings were studied in Skyfall (github.com/PycKamil/skyfall, MIT), a local-first macOS agent. The implementations here are original and Windows-shaped; Skyfall's local model, Core AI runtime and macOS accessibility layer do not transfer to a free-key Windows agent, and its multi-call router plus safety plus verify chain would burn free-tier rate limits, so opendive collapses that into one structured call with deterministic gates around it.
 
-Left out on purpose: fancy overlay UI, text-to-speech, MCP server, routines, multiple speech engines, pointer animation physics. None of it makes the agent faster. Voice input plugs into the same clause stream; the stream interface is the contract, any recogniser that emits partials works.
+Left out on purpose: text-to-speech, MCP server, routines, multiple speech engines, pointer animation physics. None of it makes the agent faster. The UI is a local page rather than a native overlay for the same reason: it adds no dependencies and nothing to the decision path. Voice input plugs into the same clause stream; the stream interface is the contract, any recogniser that emits partials works.
 
 ## Honest limits
 
-The core (streaming, routing, memory, safety, capture gating, model client, caching, bench) is fully tested, 23 tests on fakes. The Windows execution layer (mss capture, UIA element table, pyautogui input) is written against those libraries but needs live testing on a real Windows machine; that is the next step, and doctor tells you what is installed. Free-tier models have rate limits, so heavy visual tasks will throttle; the instant stage exists partly to stay under them. UI Automation coverage varies by app; Electron and game windows expose thin element trees, and those fall back to screenshot plus model judgement. The decision cache assumes an unchanged fingerprint means an unchanged screen; a screen that changes below thumbnail resolution could reuse a stale action for up to 30 seconds, which is why the safety gate still runs on cached actions.
+The core (streaming, routing, memory, safety, capture gating, model client, caching, bench, UI endpoints) is fully tested, 27 tests on fakes. The UI live mode drives the same Windows execution layer, so it shares that layer's limit: written against the libraries, still needs live testing on a real Windows machine. The Windows execution layer (mss capture, UIA element table, pyautogui input) is written against those libraries but needs live testing on a real Windows machine; that is the next step, and doctor tells you what is installed. Free-tier models have rate limits, so heavy visual tasks will throttle; the instant stage exists partly to stay under them. UI Automation coverage varies by app; Electron and game windows expose thin element trees, and those fall back to screenshot plus model judgement. The decision cache assumes an unchanged fingerprint means an unchanged screen; a screen that changes below thumbnail resolution could reuse a stale action for up to 30 seconds, which is why the safety gate still runs on cached actions.
 
 ## Files
 
@@ -62,7 +75,8 @@ The core (streaming, routing, memory, safety, capture gating, model client, cach
 - executor.py: Windows input, sequences, fake executor for tests
 - agent.py: observer loop, agent loop, stage timings, speculation
 - bench.py: instant stage versus fake model benchmark
-- opendive.py: CLI (demo, doctor, do, observe, stream, bench)
+- ui.py: premium local web UI, stdlib server, preview and live modes
+- opendive.py: CLI (demo, doctor, do, observe, stream, bench, ui)
 
 ## Tests
 
@@ -70,4 +84,4 @@ The core (streaming, routing, memory, safety, capture gating, model client, cach
 python -m pytest test_opendive.py -v
 ```
 
-Twenty-three tests, including streaming execution mid-sentence, the instant grammar, click by label without a model, decision caching, settle waiting, duplicate clause gating, memory beating search, safety blocking, and the model clicking element numbers.
+Twenty-seven tests, including streaming execution mid-sentence, the instant grammar, click by label without a model, decision caching, settle waiting, duplicate clause gating, memory beating search, safety blocking, the model clicking element numbers, and the UI status, route, do, confirm, bench and live-mode guard endpoints.
