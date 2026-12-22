@@ -76,11 +76,31 @@ class ScreenMemory:
             counts[entry.kind] = counts.get(entry.kind, 0) + 1
         return counts
 
-    def describe(self, limit=40):
-        """Compact text form for the model prompt."""
+    def describe(self, limit=12, query=None):
+        """Compact text form for the model prompt.
+
+        With a query, only entries matching its words are
+        listed, best first. A short relevant memory beats a
+        long complete one: fewer prompt tokens, faster reply,
+        and the model is not distracted by unrelated tabs.
+        """
         self.forget_stale()
+        entries = list(self.entries.values())
+        if query:
+            hits = []
+            for word in query.lower().split():
+                if len(word) >= 3:
+                    hits.extend(self.search(word))
+            seen = set()
+            ranked = []
+            for entry in hits:
+                key = (entry.kind, entry.title.lower())
+                if key not in seen:
+                    seen.add(key)
+                    ranked.append(entry)
+            entries = ranked or entries[:limit]
         lines = []
-        for entry in list(self.entries.values())[:limit]:
+        for entry in entries[:limit]:
             line = "%s: %s" % (entry.kind, entry.title)
             if entry.detail:
                 line += " (%s)" % entry.detail
