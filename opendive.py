@@ -6,6 +6,8 @@
   python opendive.py observe --seconds 30
   python opendive.py stream        (type partial lines, watch clauses fire)
   python opendive.py bench         (instant stage vs fake model)
+  python opendive.py ui            (premium local web UI, preview)
+  python opendive.py ui --live     (UI driving real Windows input)
 
 Set a free key first:
   set GEMINI_API_KEY=...        (or OPENROUTER_API_KEY)
@@ -116,6 +118,13 @@ def main():
     sub.add_parser("stream")
     p = sub.add_parser("bench")
     p.add_argument("--model-ms", type=int, default=1500)
+    p = sub.add_parser("ui")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--live", action="store_true",
+                   help="drive real Windows input (default: "
+                        "safe preview, simulated execution)")
+    p.add_argument("--no-open", action="store_true",
+                   help="do not open the browser")
     args = parser.parse_args()
 
     if args.command == "demo":
@@ -142,6 +151,14 @@ def main():
         import bench
         bench.run(args.model_ms)
         return 0
+    if args.command == "ui":
+        import ui
+        try:
+            return ui.serve(port=args.port, live=args.live,
+                            open_browser=not args.no_open)
+        except RuntimeError as error:
+            print(error)
+            return 1
     if args.command == "stream":
         agent = build_real_agent()
         print("Type partial transcripts line by line. "
