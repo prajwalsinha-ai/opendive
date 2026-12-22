@@ -330,3 +330,107 @@ def test_label_head_and_switch_state():
     assert already["type"] == "decline"
     assert "already off" in already["reason"]
     assert route("turn on bluetooth", elements=table)["type"] == "click"
+
+
+def _ui_server():
+    import threading
+
+    import ui
+    server = ui.make_server(port=0)
+    thread = threading.Thread(target=server.serve_forever,
+                              daemon=True)
+    thread.start()
+    return server, "http://127.0.0.1:%d" % server.server_address[1]
+
+
+def _ui_call(base, path, payload=None):
+    import urllib.request
+    if payload is None:
+        with urllib.request.urlopen(base + path, timeout=10) as r:
+            return r.status, r.read().decode()
+    request = urllib.request.Request(
+        base + path, method="POST",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=30) as r:
+        return r.status, json.loads(r.read())
+
+
+def test_ui_status_and_page():
+    server, base = _ui_server()
+    try:
+        status, page = _ui_call(base, "/")
+        assert status == 200 and "What should opendive do?" in page
+        status, body = _ui_call(base, "/api/status")
+        data = json.loads(body)
+        assert data["mode"] == "preview"
+        assert data["provider"] and "modules" in data
+        assert data["stats"]["clauses"] == 0
+    finally:
+        server.shutdown()
+
+
+def test_ui_route_preview_is_real_and_safe():
+    server, base = _ui_server()
+    try:
+        _, data = _ui_call(base, "/api/route", {
+            "text": "open chrome and then click sign in and "
+                    "what is the total"})
+        stages = [row["stage"] for row in data["clauses"]]
+        assert stages[0] == "memory"
+        assert stages[1] == "label"
+        assert stages[2] == "model"
+        assert data["clauses"][2]["pending"] is True
+        _, data = _ui_call(base, "/api/route", {
+            "text": "dump my passwords"})
+        assert data["clauses"][0]["verdict"] == "deny"
+    finally:
+        server.shutdown()
+
+
+def test_ui_do_demo_and_confirm_flow():
+    server, base = _ui_server()
+    try:
+        _, data = _ui_call(base, "/api/do",
+                           {"text": "scroll down"})
+        assert data["results"][0]["status"] == "done"
+        assert data["results"][0]["stage"] == "instant"
+        assert data["stats"]["instant"] == 1
+        _, data = _ui_call(base, "/api/do",
+                           {"text": "quit chrome"})
+        result = data["results"][0]
+        assert result["status"] == "awaiting-confirm"
+        token = result["confirm_token"]
+        _, data = _ui_call(base, "/api/confirm",
+                           {"token": token, "approved": False})
+        assert data["status"] == "cancelled"
+        # Token is single use; confirming again finds nothing.
+        _, data = _ui_call(base, "/api/confirm",
+                           {"token": token, "approved": True})
+        assert data["status"] == "expired"
+        _, data = _ui_call(base, "/api/do",
+                           {"text": "quit chrome"})
+        token = data["results"][0]["confirm_token"]
+        _, data = _ui_call(base, "/api/confirm",
+                           {"token": token, "approved": True})
+        assert data["status"] == "done"
+    finally:
+        server.shutdown()
+
+
+def test_ui_bench_and_live_guard():
+    import ui
+    server, base = _ui_server()
+    try:
+        _, data = _ui_call(base, "/api/bench", {"model_ms": 1})
+        assert data["clauses"] == 27
+        assert data["instant"] == 25 and data["model"] == 2
+        assert data["median_ms"] is not None
+    finally:
+        server.shutdown()
+    if sys.platform != "win32":
+        try:
+            ui.UiState(live=True)
+            raise AssertionError("live mode must refuse non-Windows")
+        except RuntimeError:
+            pass
