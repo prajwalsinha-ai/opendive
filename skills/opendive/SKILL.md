@@ -42,3 +42,9 @@ microseconds.
   Record stage timings on every clause so speed work is
   measured. Tag everyday commands that must never reach the
   model and regression-test them with a fake brain bench.
+
+- A premium UI needs no framework: one stdlib http.server page,
+  wired to the real router, agent, safety gate and bench.
+  Preview mode with a fake executor is the safe default; live
+  input is opt-in, badged, and confirmations surface in the UI
+  with single-use tokens. Never let the page bypass the gate.
